@@ -32,6 +32,11 @@ class AuthRepository {
     );
   }
 
+  Future<bool> hasSession() => _api.hasSession;
+
+  /// Forgets the session on this device, without asking the server.
+  Future<void> forgetSession() => _api.clearTokens();
+
   /// Unlike login, `/auth/me` returns the user as `data` itself rather than
   /// nesting it under `data.user`.
   Future<User> getMe() async {
