@@ -43,9 +43,9 @@ fi
 
 # --pwa-strategy=none   no service worker is generated or registered, so a
 #                       deploy can never be masked by an offline cache.
-# --no-web-resources-cdn  self-host CanvasKit instead of pulling it from
-#                       gstatic.com, keeping every asset on our own origin and
-#                       under the cache rules in web/_headers.
+# --no-web-resources-cdn  ship CanvasKit with the app. web/index.html takes
+#                       Google's smaller copy where it can be reached, and this
+#                       one where it cannot, so the app starts without Google.
 flutter build web \
   --release \
   --pwa-strategy=none \
