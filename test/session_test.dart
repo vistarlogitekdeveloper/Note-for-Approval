@@ -201,6 +201,8 @@ void main() {
       final asked = server.count('/auth/me');
       await t.pump(const Duration(minutes: 1));
       expect(server.count('/auth/me'), asked, reason: 'and stops asking');
+      // The bell counts the waiting approvals once a minute: let it finish.
+      await _settle(t);
     });
 
     testWidgets('it keeps asking for as long as it takes', (t) async {

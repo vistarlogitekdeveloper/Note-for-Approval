@@ -219,8 +219,17 @@ class ApiClient {
 
   Future<ApiResult> delete(String path) => _send(() => _dio.delete(path));
 
-  Future<ApiResult> upload(String path, FormData data) =>
-      _send(() => _dio.post(path, data: data));
+  /// Uploads get their own, long timeouts. On the web the whole request is
+  /// bounded by connect + receive (45 s by default), which a 20 MB file on a
+  /// slow uplink cannot meet.
+  Future<ApiResult> upload(String path, FormData data) => _send(() => _dio.post(
+        path,
+        data: data,
+        options: Options(
+          sendTimeout: const Duration(minutes: 10),
+          receiveTimeout: const Duration(minutes: 10),
+        ),
+      ));
 
   /// For the PDF and attachment downloads, which stream raw bytes rather than
   /// the JSON envelope. Both require the Bearer token, so a bare browser link
