@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
@@ -6,12 +8,18 @@ import '../../../shared/models/user.dart';
 import '../data/auth_repository.dart';
 
 class AuthState {
+  /// The saved session is being checked with the server.
   final bool initializing;
+
+  /// While [initializing]: the server did not answer. The session is kept, and
+  /// asked for again.
+  final bool unreachable;
   final User? user;
   final String? error;
 
   const AuthState({
     this.initializing = true,
+    this.unreachable = false,
     this.user,
     this.error,
   });
@@ -44,39 +52,74 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   final AuthRepository _repo;
 
+  Timer? _checkAgain;
+  bool _checking = false;
+
+  @override
+  void dispose() {
+    _checkAgain?.cancel();
+    super.dispose();
+  }
+
   Future<void> _init() async {
-    // Nobody signed in on this device: go straight to the sign-in page rather
-    // than wait on a /auth/me that can only answer 401.
-    bool stored;
+    var saved = false;
     try {
-      stored = await _repo.hasStoredSession();
+      saved = await _repo.hasSession();
     } catch (_) {
-      stored = true; // storage unreadable: let the server decide
+      // Unreadable storage holds no session.
     }
-    if (!stored) {
-      if (mounted) state = const AuthState(initializing: false);
-      return;
+    if (!mounted) return;
+    if (saved) {
+      await _checkSession();
+    } else {
+      state = const AuthState(initializing: false);
     }
-    // A session exists. A network failure or a server restart says nothing
-    // about it, so try a few times before giving up — dropping a signed-in
-    // user at the login page because the first request was slow is wrong.
-    for (var attempt = 1; ; attempt++) {
-      try {
-        final user = await _repo.getMe();
-        // Usage analytics (not awaited): a restored session is a sign-in,
-        // before the state change so the first screen is already theirs.
-        _identify(user);
-        if (mounted) state = AuthState(initializing: false, user: user);
-        return;
-      } catch (e) {
-        final transient = e is ApiException && (e.isNetwork || (e.statusCode ?? 0) >= 500);
-        if (!transient || attempt >= 3) {
-          if (mounted) state = const AuthState(initializing: false);
-          return;
-        }
-        await Future<void>.delayed(Duration(seconds: attempt));
+  }
+
+  /// Asks the server whose session the saved one is.
+  ///
+  /// Only a refusal ends it. No answer, or one that is not the API's (weak
+  /// Wi-Fi, a deploy, a proxy), says nothing about the session: it is kept and
+  /// asked for again every ten seconds.
+  Future<void> _checkSession() async {
+    if (_checking || !mounted || !state.initializing) return;
+    _checking = true;
+    _checkAgain?.cancel();
+    try {
+      final user = await _repo.getMe();
+      // Given up for someone else's sign-in while it was asked.
+      if (!mounted || !state.initializing) return;
+      // Usage analytics (not awaited): a restored session is a sign-in,
+      // before the state change so the first screen is already theirs.
+      _identify(user);
+      state = AuthState(initializing: false, user: user);
+    } catch (e) {
+      // As above, or a refused refresh (handleSessionExpired).
+      if (!mounted || !state.initializing) return;
+      if (e is ApiException && e.endsSession) {
+        await forgetSession();
+      } else {
+        state = const AuthState(unreachable: true);
+        _checkAgain = Timer(const Duration(seconds: 10), _checkSession);
       }
+    } finally {
+      _checking = false;
     }
+  }
+
+  /// "Try again", while the server cannot be reached.
+  void retryCheck() {
+    if (!state.initializing) return;
+    state = const AuthState();
+    _checkSession();
+  }
+
+  /// To the sign-in page, without asking the server: it refused the session, or
+  /// cannot be reached and someone else wants to sign in.
+  Future<void> forgetSession() async {
+    _checkAgain?.cancel();
+    state = const AuthState(initializing: false);
+    await _repo.forgetSession();
   }
 
   Future<void> login(String email, String password) async {

@@ -38,8 +38,11 @@ class ApiResult {
       (data as List).map((e) => (e as Map).cast<String, dynamic>()).toList();
 }
 
+enum _Renewal { done, refused, noAnswer }
+
 class ApiClient {
-  ApiClient() {
+  /// [adapter] stands in for the network in tests.
+  ApiClient({HttpClientAdapter? adapter}) {
     final options = BaseOptions(
       baseUrl: _baseUrl,
       connectTimeout: const Duration(seconds: 15),
@@ -50,6 +53,10 @@ class ApiClient {
     // Deliberately interceptor-free: refreshing through _dio would recurse
     // through the 401 handler below.
     _refreshDio = Dio(options);
+    if (adapter != null) {
+      _dio.httpClientAdapter = adapter;
+      _refreshDio.httpClientAdapter = adapter;
+    }
 
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
@@ -67,15 +74,18 @@ class ApiClient {
           return handler.next(error);
         }
 
-        final outcome = await _refreshOnce();
-        if (outcome == _Refresh.rejected) {
+        final renewal = await _refreshOnce();
+        if (renewal == _Renewal.noAnswer) {
+          // Not the 401: that would tell the user the session has expired.
+          return handler.next(DioException.connectionError(
+            requestOptions: error.requestOptions,
+            reason: 'the session could not be renewed',
+          ));
+        }
+        if (renewal == _Renewal.refused) {
           onSessionExpired?.call();
           return handler.next(error);
         }
-        // The refresh call itself could not get through (offline, a laptop
-        // just waking up, the server restarting). The session may be fine:
-        // keep it, and let this request fail like any network error.
-        if (outcome == _Refresh.unreachable) return handler.next(error);
 
         // A consumed multipart stream cannot be replayed, so uploads surface
         // the 401 instead of silently sending an empty body. The refresh above
@@ -101,7 +111,7 @@ class ApiClient {
 
   static const _retryFlag = '__nfa_retried';
 
-  /// Fired when refresh fails and the session cannot be recovered.
+  /// Fired when the server refuses a refresh: the session cannot be recovered.
   void Function()? onSessionExpired;
 
   Dio get dio => _dio;
@@ -123,53 +133,57 @@ class ApiClient {
   // landed second would revoke the winner's token — logging the user out. So
   // refreshes are single-flighted: parallel 401s await one in-flight attempt.
 
-  Completer<_Refresh>? _refreshInFlight;
+  Completer<_Renewal>? _refreshInFlight;
 
-  Future<_Refresh> _refreshOnce() {
+  Future<_Renewal> _refreshOnce() {
     final existing = _refreshInFlight;
     if (existing != null) return existing.future;
 
-    final completer = Completer<_Refresh>();
+    final completer = Completer<_Renewal>();
     _refreshInFlight = completer;
 
-    _performRefresh().then((outcome) {
+    _performRefresh().then((renewal) {
       _refreshInFlight = null;
-      completer.complete(outcome);
+      completer.complete(renewal);
     }).catchError((_) {
       _refreshInFlight = null;
-      completer.complete(_Refresh.unreachable);
+      completer.complete(_Renewal.noAnswer);
     });
 
     return completer.future;
   }
 
-  Future<_Refresh> _performRefresh() async {
+  /// Only a refusal ends the session. No answer, or one that is not the API's
+  /// (weak Wi-Fi, a deploy, a proxy), says nothing about it: the tokens stay
+  /// and the next request tries again.
+  Future<_Renewal> _performRefresh() async {
     final refreshToken = await _storage.read(key: _kRefreshToken);
-    if (refreshToken == null) return _Refresh.rejected;
+    if (refreshToken == null) return _Renewal.refused;
+
+    // Signed out, or someone else signed in, while this was asked: the answer
+    // is about a session that is no longer the one on the device.
+    Future<bool> outdated() async => await readRefreshToken() != refreshToken;
+
     try {
       final res = await _refreshDio.post(
         '/auth/refresh',
         data: {'refreshToken': refreshToken},
       );
       final data = (res.data['data'] as Map).cast<String, dynamic>();
+      final access = data['accessToken'] as String;
+      final refresh = data['refreshToken'] as String;
+      if (await outdated()) return _Renewal.noAnswer;
       // Both tokens must be stored: the old refresh token is already revoked.
-      await saveTokens(
-        data['accessToken'] as String,
-        data['refreshToken'] as String,
-      );
-      return _Refresh.ok;
+      await saveTokens(access, refresh);
+      return _Renewal.done;
     } on DioException catch (e) {
-      final status = e.response?.statusCode;
-      // Only an explicit refusal ends the session. A timeout, no network or a
-      // 5xx says nothing about the token — clearing it there signed people
-      // out for a blip.
-      if (status != 401 && status != 403) return _Refresh.unreachable;
-      // Another tab on this browser may have rotated the (single-use) token a
-      // moment ago and stored the new pair: that is not an expiry.
-      final current = await _storage.read(key: _kRefreshToken);
-      if (current != null && current != refreshToken) return _Refresh.ok;
+      if (!ApiException.fromDio(e).endsSession || await outdated()) {
+        return _Renewal.noAnswer;
+      }
       await clearTokens();
-      return _Refresh.rejected;
+      return _Renewal.refused;
+    } catch (_) {
+      return _Renewal.noAnswer;
     }
   }
 
@@ -267,16 +281,4 @@ class ApiClient {
     });
     return cleaned.isEmpty ? null : cleaned;
   }
-}
-
-/// How a token refresh went.
-enum _Refresh {
-  /// New tokens are stored; retry the request.
-  ok,
-
-  /// The server refused the refresh token: the session is over.
-  rejected,
-
-  /// The refresh never got an answer (offline, timeout, 5xx). Keep the session.
-  unreachable,
 }

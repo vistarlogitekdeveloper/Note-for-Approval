@@ -1,16 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/constants/app_strings.dart';
+import 'core/first_frame.dart';
 import 'core/router/app_router.dart';
 import 'core/telemetry/telemetry.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_provider.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  final binding = WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
   // Usage analytics: off unless the build carries ET_APP_ID + ET_WRITE_KEY
   // (lib/core/telemetry/telemetry.dart). Waits at most 2 s, never throws.
@@ -18,6 +21,7 @@ Future<void> main() async {
   // Loaded before runApp so the persisted theme choice is known synchronously
   // at first build — no flash of the wrong theme.
   final prefs = await SharedPreferences.getInstance();
+  unawaited(openWithFonts(binding));
   runApp(
     ProviderScope(
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],

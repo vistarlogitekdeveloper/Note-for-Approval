@@ -30,7 +30,7 @@ class _FakeAuth extends AuthRepository {
   final Completer<User>? me;
 
   @override
-  Future<bool> hasStoredSession() async => session;
+  Future<bool> hasSession() async => session;
 
   @override
   Future<User> getMe() => me?.future ?? Future.value(_me);

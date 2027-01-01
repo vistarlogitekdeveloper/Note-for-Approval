@@ -1,7 +1,7 @@
 name: note_approval
 description: "Vistar Note for Approval Portal"
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.5.0
@@ -79,11 +79,22 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  fonts:
+    # On the web, Flutter downloads Roboto from Google before it draws anything,
+    # unless the app has a family of that name. No screen uses Roboto, so the
+    # file the app needs first stands in for it.
+    - family: Roboto
+      fonts:
+        - asset: assets/google_fonts/Manrope-Regular.ttf
+
   # Only the prepared marks are bundled. The 2 MB `logo.png` / `logo_name.png`
   # sources stay in the repo for regeneration (tool/prepare_logos.dart) but are
   # deliberately NOT listed — shipping them would add ~4 MB to the web payload
   # for pixels that are 89% transparent margin.
   assets:
+    # Found by google_fonts by name, so it does not download them. Cut down to
+    # the letters the app writes.
+    - assets/google_fonts/
     - assets/images/mark.png
     - assets/images/mark_sm.png
     - assets/images/wordmark.png

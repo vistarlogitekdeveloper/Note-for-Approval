@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/screens/login_screen.dart';
+import '../../features/auth/screens/session_check_screen.dart';
 import '../../features/dashboard/screens/dashboard_screen.dart';
 import '../../features/notes/screens/my_notes_screen.dart';
 import '../../features/notes/screens/create_note_screen.dart';
@@ -16,7 +17,6 @@ import '../../features/admin/screens/masters_screen.dart';
 import '../../features/admin/screens/audit_screen.dart';
 import '../../features/admin/screens/smtp_settings_screen.dart';
 import '../../features/shell/app_shell.dart';
-import '../../shared/widgets/vistar_brand.dart';
 import '../telemetry/telemetry.dart';
 
 /// Where to go once the splash or the sign-in is out of the way: the page the
@@ -87,15 +87,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: '/splash',
-        builder: (context, state) => const Scaffold(
-          backgroundColor: Colors.transparent,
-          // The orbit loader is the app's first impression, and it is what
-          // the session-restore wait is spent on — a bare spinner wasted it.
-          body: AmbientBackground(
-            showWatermark: false,
-            child: Center(child: SplashOrbitLoader()),
-          ),
-        ),
+        builder: (context, state) => const SessionCheckScreen(),
       ),
       GoRoute(
         path: '/login',
