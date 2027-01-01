@@ -19,6 +19,9 @@
   <title>Vistar Note for Approval</title>
   <link rel="manifest" href="manifest.json">
 
+  <!-- On its way while the script below finds out where the drawing engine comes from. -->
+  <link rel="preload" href="main.dart.js" as="script">
+
   <script>
     // Builds are made with --pwa-strategy=none, so nothing registers a service
     // worker any more. A worker registered by an *earlier* build would survive
@@ -213,17 +216,71 @@
   <script>
     {{flutter_js}}
     {{flutter_build_config}}
-    _flutter.loader.load({
-      serviceWorkerSettings: { serviceWorkerVersion: {{flutter_service_worker_version}} },
-      onEntrypointLoaded: async (app) => {
-        try {
-          await (await app.initializeEngine()).runApp();
-        } catch (error) {
-          window.startFailed();
-          throw error;
+
+    // The drawing engine is the largest file of the app. Google's copy of the same
+    // files is packed better (1.6 instead of 2.2 MB) and the browser may keep it for
+    // a year, so it is taken from there. Where Google cannot be reached, the copy
+    // that comes with the app is used, and Google is not asked again for a week.
+    const plainFetch = window.fetch.bind(window);
+    const googleAddress = `https://www.gstatic.com/flutter-canvaskit/${_flutter.buildConfig.engineRevision}/`;
+    const ownEngineUntil = 'nfa.ownEngineUntil';
+    const useOwnEngine = () => {
+      try { localStorage.setItem(ownEngineUntil, String(Date.now() + 7 * 24 * 3600 * 1000)); } catch (_) {}
+    };
+    const googleEngine = async () => {
+      try {
+        if (Number(localStorage.getItem(ownEngineUntil)) > Date.now()) return null;
+      } catch (_) {}
+      try {
+        // The engine's script itself, so asking costs nothing: it is needed next, and
+        // from the second visit on it comes out of the browser's own store.
+        const reply = await plainFetch(`${googleAddress}chromium/canvaskit.js`, { signal: AbortSignal.timeout(2500) });
+        if (reply.ok) {
+          await reply.arrayBuffer();
+          return googleAddress;
         }
-      },
-    });
+      } catch (_) {}
+      useOwnEngine();
+      return null;
+    };
+    // Its large file, if Google answered first and then did not send it: the same
+    // file is in this app. Flutter itself would wait for ever and say nothing.
+    const fromGoogleOrHere = async (address, options) => {
+      try {
+        const reply = await plainFetch(address, options);
+        if (reply.ok) return reply;
+      } catch (_) {}
+      useOwnEngine();
+      return plainFetch(address.replace(googleAddress, 'canvaskit/'), options);
+    };
+    window.fetch = (what, options) =>
+      typeof what === 'string' && what.startsWith(googleAddress) ? fromGoogleOrHere(what, options) : plainFetch(what, options);
+
+    // Flutter also keeps quiet about an engine that breaks off half way. Before the
+    // first picture of the app, that is the end of the start.
+    const failed = () => {
+      useOwnEngine();
+      window.startFailed();
+    };
+    window.addEventListener('unhandledrejection', failed);
+    window.addEventListener('flutter-first-frame', () => window.removeEventListener('unhandledrejection', failed));
+
+    (async () => {
+      const canvasKitBaseUrl = await googleEngine();
+      const config = canvasKitBaseUrl ? { canvasKitBaseUrl } : {};
+      _flutter.loader.load({
+        config,
+        serviceWorkerSettings: { serviceWorkerVersion: {{flutter_service_worker_version}} },
+        onEntrypointLoaded: async (app) => {
+          try {
+            await (await app.initializeEngine(config)).runApp();
+          } catch (error) {
+            failed();
+            throw error;
+          }
+        },
+      });
+    })();
   </script>
 </body>
 </html>
