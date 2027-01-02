@@ -4,6 +4,31 @@
 # silently moves onto a new Flutter release.
 set -euo pipefail
 
+# ---------------------------------------------------------------------------
+# The server this build talks to. The same rule in every Vistar app:
+#   the live branch         LIVE_SERVER
+#   any other branch        UAT, so a preview never writes to production
+#   API_BASE_URL is set     that address
+#   no branch, no address   the build stops here (and the app refuses it too)
+# ---------------------------------------------------------------------------
+LIVE_BRANCH="main"
+LIVE_SERVER="https://api.vistarlogitek.com"
+API_PATH="/api/v1/note-for-approval"
+BRANCH="${CF_PAGES_BRANCH:-${WORKERS_CI_BRANCH:-}}"
+if [ -z "${API_BASE_URL:-}" ]; then
+  case "$BRANCH" in
+    "$LIVE_BRANCH") API_BASE_URL="${LIVE_SERVER}${API_PATH}" ;;
+    "") echo "!! API_BASE_URL is not set, and this is not a Cloudflare build." >&2; exit 1 ;;
+    *) API_BASE_URL="https://uat-api.vistarlogitek.com${API_PATH}" ;;
+  esac
+fi
+API_BASE_URL="${API_BASE_URL%/}"
+if [[ ! "$API_BASE_URL" =~ ^https://[A-Za-z0-9.-]+${API_PATH}$ ]]; then
+  echo "!! API_BASE_URL must be https://<host>${API_PATH}, not ${API_BASE_URL}" >&2
+  exit 1
+fi
+echo ">> Server: ${API_BASE_URL} (branch ${BRANCH:-none})"
+
 FLUTTER_VERSION="3.44.4"
 FLUTTER_HOME="${HOME}/flutter"
 FLUTTER_URL="https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
@@ -24,7 +49,7 @@ git config --global --add safe.directory "${FLUTTER_HOME}" || true
 flutter --version
 flutter pub get
 
-DART_DEFINES=(--dart-define=API_BASE_URL="${API_BASE_URL:-https://api.vistarlogitek.com/api/v1/note-for-approval}")
+DART_DEFINES=(--dart-define=API_BASE_URL="${API_BASE_URL}")
 
 # Usage analytics (lib/core/telemetry/telemetry.dart). On only when BOTH build
 # variables are set - ET_APP_ID (nfa_app) and ET_WRITE_KEY (encrypted) - under

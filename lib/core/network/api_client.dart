@@ -8,6 +8,21 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../telemetry/telemetry.dart';
 import 'api_exception.dart';
 
+/// A release build has to be told its server. Without
+/// `--dart-define=API_BASE_URL=...` it does not compile; before, it quietly
+/// used production. Debug runs and tests keep the default below.
+class ReleaseNeedsAddress {
+  const ReleaseNeedsAddress()
+    : assert(
+        !const bool.fromEnvironment('dart.vm.product') ||
+            const String.fromEnvironment('API_BASE_URL') != '',
+        'No server address. Build with build.sh, or add '
+        '--dart-define=API_BASE_URL=https://<host>/api/v1/note-for-approval',
+      );
+}
+
+const releaseNeedsAddress = ReleaseNeedsAddress();
+
 /// Override for local work:
 ///   flutter run --dart-define=API_BASE_URL=http://localhost:3000/api/v1/note-for-approval
 const _baseUrl = String.fromEnvironment(
