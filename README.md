@@ -29,14 +29,16 @@ SDK and produces `build/web`.
 | Version preview    | `npx wrangler versions upload` |
 | Root directory     | `/`          |
 
-To deploy from a workstation instead: `npm install` once, then `npm run deploy`.
+To deploy from a workstation instead: `npm install` once, then
+`API_BASE_URL=https://api.vistarlogitek.com/api/v1/note-for-approval npm run deploy`.
 
 ### Configuration
 
-The API the portal talks to is baked in at build time. Override it by setting
-`API_BASE_URL` as a build variable in the Cloudflare dashboard; `build.sh`
-passes it through as a `--dart-define`. It is compiled into the JS bundle, so
-it is public — never put a secret there.
+The API the portal talks to is baked in at build time, and `build.sh` chooses
+it: `main` talks to production, every other branch to UAT; the build variable
+`API_BASE_URL` overrides both. Outside Cloudflare `API_BASE_URL` has to be set,
+or the build stops. It is compiled into the JS bundle, so it is public — never
+put a secret there.
 
 ### Usage analytics (event tracker)
 

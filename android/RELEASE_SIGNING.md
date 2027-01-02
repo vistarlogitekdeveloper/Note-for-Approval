@@ -39,11 +39,9 @@ that takes days.
 
 1. Raise `version:` in `pubspec.yaml`. The number after `+` must go up for
    every upload, e.g. `1.0.1+2` → `1.0.2+3`; Play refuses a number it has seen.
-2. `flutter build appbundle --release`. The build must print
+2. `flutter build appbundle --release --dart-define=API_BASE_URL=https://api.vistarlogitek.com/api/v1/note-for-approval`. The build must print
    `>> Release build signed with the release key`; Play rejects a
-   debug-signed bundle. The production API
-   (`https://api.vistarlogitek.com/api/v1/note-for-approval`) is the code
-   default, so no `--dart-define` is needed.
+   debug-signed bundle. Without an address the build stops.
 3. Check the signer:
    `& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -printcert -jarfile build\app\outputs\bundle\release\app-release.aab`
    must show your name, not `CN=Android Debug`.
